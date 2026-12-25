@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import DemoWorkbench from './DemoWorkbench'
+import ResultExplorer from './ResultExplorer'
+import { buildSample, downloadFile, maxDraftBytes, maxSteps, readDraft, sampleResult, type Row, type Step } from './workflows'
 import { createClient, isAuthApiError, type Session } from '@supabase/supabase-js'
 
-type Step = { id: string; action: string; params: Record<string, unknown> }
 type WorkflowLog = { step_id: string; action: string; status: string; error?: string }
 type Run = { run_id: string; status: string; failed_step_id: string | null; definition: { steps: Step[] }; results: Record<string, unknown>; logs: WorkflowLog[] }
 type RunSummary = { run_id: string; status: string; created_at: string }
@@ -11,21 +13,12 @@ type View = 'home' | 'auth' | 'studio'
 type StudioPage = 'prompt' | 'review' | 'running' | 'results' | 'workflows' | 'settings'
 
 const brandName = 'SPRINIX'
-const brandMotto = 'DESCRIBE. AUTOMATE. ACHIEVE.'
+const brandMotto = 'Workflow Studio'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim()
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
-
-const sampleSteps: Step[] = [
-  { id: 'step-1', action: 'load_csv', params: { filename: 'students.csv' } },
-  { id: 'step-2', action: 'filter_rows', params: { source_step: 'step-1', column: 'score', operator: 'lt', value: 40 } },
-  { id: 'step-3', action: 'calculate_stats', params: { source_step: 'step-1', column: 'score' } },
-  { id: 'step-4', action: 'generate_report', params: { source_steps: ['step-2', 'step-3'], title: 'Class score report' } },
-]
-
-const maxSteps = 20
 
 const actionNames: Record<string, string> = {
   load_csv: 'Read the spreadsheet',
@@ -106,37 +99,6 @@ function Icon({ name }: { name: string }) {
   return <span aria-hidden="true" className="icon">{icons[name] || '◇'}</span>
 }
 
-function FlowMark() {
-  return <span className="brand-mark" aria-hidden="true"><i /><b /></span>
-}
-
-function RobotIllustration() {
-  const [imageFailed, setImageFailed] = useState(false)
-  if (!imageFailed) return <img
-    className="robot-art robot-art-image"
-    src="https://lh3.googleusercontent.com/aida-public/AB6AXuD2yaaDJp51D8pWEwxueqcWHZysX2nAgSIgpemx6OZk6RSZzTAeXq4Lv9-gK52ESld7Q5g9FrrsSQi4wfHl8hW5-jXBJo8ObHyUaJ1iqNjx-wCnc15GKJWglZFOp809kkD5B8lh0XHYTKnbVn2im0ACMUT_UpHqcD0CnWPLhtyHmOzHkKLHjOhZoBSjwEdYWJc4IAM_1p46NRfONV0N6TXDkXxTKJCrg-gxFRpljZFB6l0xuxns63Mn7DKeWSMqFiANjr8"
-    alt="SPRINIX floating robot assistant"
-    onError={() => setImageFailed(true)}
-  />
-  return <svg className="robot-art" viewBox="0 0 300 300" role="img" aria-label="Sprinix helper robot">
-    <defs>
-      <radialGradient id="robot-halo"><stop stopColor="#ff7a30" stopOpacity=".3"/><stop offset="1" stopColor="#ff7a30" stopOpacity="0"/></radialGradient>
-      <linearGradient id="robot-shell" x1=".2" y1="0" x2=".8" y2="1"><stop stopColor="#565350"/><stop offset=".48" stopColor="#201f1d"/><stop offset="1" stopColor="#090a09"/></linearGradient>
-      <linearGradient id="robot-face" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#252728"/><stop offset="1" stopColor="#080909"/></linearGradient>
-    </defs>
-    <circle cx="150" cy="150" r="135" fill="url(#robot-halo)" />
-    <ellipse cx="150" cy="245" rx="70" ry="14" fill="#000" opacity=".55" />
-    <path d="M94 168c-6 39 5 75 31 84 22 8 54-3 74-25l-13-79z" fill="url(#robot-shell)" stroke="#736052" strokeOpacity=".45" strokeWidth="2" />
-    <path d="M100 123c0-40 23-67 57-67 36 0 55 30 50 67l-6 34c-2 15-13 26-28 28l-37 4c-17 2-31-9-33-25z" fill="url(#robot-shell)" stroke="#8c705d" strokeOpacity=".55" strokeWidth="2" />
-    <path d="M111 115c0-28 19-48 45-48 29 0 45 22 42 49l-4 27c-1 12-10 20-22 22l-34 3c-13 1-24-7-25-20z" fill="url(#robot-face)" stroke="#161819" strokeWidth="3" />
-    <ellipse cx="137" cy="124" rx="6" ry="9" fill="#ffb693"/><ellipse cx="174" cy="120" rx="6" ry="9" fill="#ffb693"/>
-    <path d="M146 148q10 8 19-2" fill="none" stroke="#d7b4a1" strokeWidth="3" strokeLinecap="round" />
-    <path d="M100 161c-20 2-37 13-44 31l11 9c15-10 27-11 41-7M202 156c19 7 28 20 31 35l-11 7c-10-13-20-18-33-18" fill="none" stroke="#4e4640" strokeWidth="13" strokeLinecap="round" />
-    <path d="M72 198l-7 23 18-7M223 194l12 17-20-1" fill="#2c2926" stroke="#8f6d57" strokeWidth="2" strokeLinejoin="round" />
-    <circle cx="210" cy="73" r="5" fill="#ff7a30"/><circle cx="87" cy="91" r="3" fill="#cabeff"/>
-  </svg>
-}
-
 export default function App() {
   const [view, setView] = useState<View>('home')
   const [studioPage, setStudioPage] = useState<StudioPage>('prompt')
@@ -167,6 +129,11 @@ export default function App() {
   const [stepEditorError, setStepEditorError] = useState('')
   const [savedName, setSavedName] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [workflowSearch, setWorkflowSearch] = useState('')
+  const [saveNotice, setSaveNotice] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+  const savingOrRunning = useRef(false)
+  const visibleWorkflows = savedWorkflows.filter(item => item.name.toLocaleLowerCase().includes(workflowSearch.trim().toLocaleLowerCase()))
   // Bumped on every plan change, so a slow response cannot apply to a newer plan.
   const planEpoch = useRef(0)
   const recovering = useRef(false)
@@ -205,6 +172,34 @@ export default function App() {
     return () => { mounted = false; subscription.unsubscribe() }
   }, [])
 
+
+  useEffect(() => {
+    if (!editingStep && !settingsOpen) return
+    const openedFrom = document.activeElement as HTMLElement | null
+    const dialog = document.querySelector<HTMLElement>(editingStep ? '.edit-modal:not(.settings-modal)' : '.settings-modal')
+    if (!dialog) return
+    const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]'))
+    const firstControl = dialog.querySelector<HTMLElement>('#step-params') ?? controls()[0]
+    firstControl?.focus()
+    function onModalKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (editingStep) setEditingStep(null)
+        else setSettingsOpen(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = controls()
+      const start = items[0], end = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === start) {
+        event.preventDefault(); end?.focus()
+      } else if (!event.shiftKey && document.activeElement === end) {
+        event.preventDefault(); start?.focus()
+      }
+    }
+    document.addEventListener('keydown', onModalKey)
+    return () => { document.removeEventListener('keydown', onModalKey); openedFrom?.focus() }
+  }, [editingStep, settingsOpen])
+
   const userId = session?.user.id
   useEffect(() => {
     if (!session || view !== 'studio') return
@@ -227,13 +222,13 @@ export default function App() {
 
   function resetWorkspace() {
     startPlan([])
-    setInstruction(''); setError(''); setSavedWorkflows([]); setEditingStep(null); setSettingsOpen(false); setStudioPage('prompt')
+    setInstruction(''); setError(''); setWorkflowSearch(''); setSavedWorkflows([]); setEditingStep(null); setSettingsOpen(false); setStudioPage('prompt')
   }
 
   // Every change to the steps goes through here: approval never outlives the plan it was given for.
   function changePlan(next: Step[]) {
     planEpoch.current += 1
-    setSteps(next); setPlanValidated(false); setApproved(false)
+    setSteps(next); setPlanValidated(false); setApproved(false); setSaveNotice('')
   }
 
   function startPlan(next: Step[], saved: SavedPlan | null = null) {
@@ -347,10 +342,31 @@ export default function App() {
     } finally { setBusy(false) }
   }
 
-  function useSamplePlan() {
-    setInstruction('Read students.csv, find students who scored under 40, calculate the class average, and create a report.')
-    startPlan(sampleSteps.map(step => ({ ...step, params: structuredClone(step.params) })))
+  function openSample(next: Step[], prompt: string) {
+    setInstruction(prompt)
+    startPlan(next)
     setError(''); setStudioPage('review')
+  }
+
+  function useSamplePlan() {
+    openSample(buildSample(40), 'Read students.csv, find students who scored under 40, calculate the class average, and create a report.')
+  }
+
+  async function importPlan(file: File) {
+    const epoch = ++planEpoch.current
+    try {
+      if (file.size > maxDraftBytes) throw new Error('Choose a JSON file smaller than 64 KB.')
+      const draft = readDraft(await file.text())
+      if (epoch !== planEpoch.current) return
+      openSample(draft.steps, 'Imported workflow draft')
+      setSavedName(draft.name)
+    } catch (cause) {
+      if (epoch === planEpoch.current) setError(cause instanceof Error ? cause.message : 'Could not import this plan.')
+    }
+  }
+
+  function exportPlan() {
+    downloadFile(JSON.stringify({ name: savedName.trim(), approved: false, steps }, null, 2), 'application/json', 'sprinix-workflow.json')
   }
 
   async function validatePlan() {
@@ -358,7 +374,8 @@ export default function App() {
     const epoch = planEpoch.current
     setBusy(true); setError(''); setApproved(false)
     try {
-      await apiRequest<{ valid: boolean }>('/api/workflows/validate', session, { approved: false, steps })
+      const validation = await apiRequest<{ valid: boolean }>('/api/workflows/validate', session, { approved: false, steps })
+      if (validation.valid !== true) throw new Error('The service did not confirm that this plan is valid.')
       if (planEpoch.current === epoch) setPlanValidated(true)
     } catch (cause) {
       if (planEpoch.current !== epoch) return
@@ -367,8 +384,36 @@ export default function App() {
     } finally { setBusy(false) }
   }
 
+  async function saveCurrentPlan(active: Session) {
+    const name = savedName.trim() || instruction.trim().slice(0, 80) || `${brandName} workflow`
+    const definition = JSON.stringify(steps)
+    if (savedPlan?.name === name && savedPlan.steps === definition) return savedPlan
+    const saved = await apiRequest<{ workflow_id: string }>('/api/workflows', active, {
+      name, workflow: { approved: false, steps },
+    })
+    return { id: saved.workflow_id, name, steps: definition }
+  }
+
+  async function saveDraft() {
+    if (!session || busy || !planValidated || savingOrRunning.current) return
+    const epoch = planEpoch.current
+    savingOrRunning.current = true
+    setBusy(true); setError(''); setSaveNotice('')
+    try {
+      const plan = await saveCurrentPlan(session)
+      setWorkflowsReload(count => count + 1)
+      if (epoch !== planEpoch.current) return
+      setSavedPlan(plan)
+      setSavedName(plan.name)
+      setSaveNotice('Draft saved in My workflows.')
+    } catch (cause) {
+      if (epoch === planEpoch.current) setError(cause instanceof Error ? cause.message : 'Could not save draft.')
+    } finally { savingOrRunning.current = false; setBusy(false) }
+  }
+
   async function executePlan() {
-    if (!session || busy || !planValidated || !approved || !steps.length) return
+    if (!session || busy || !planValidated || !approved || !steps.length || savingOrRunning.current) return
+    savingOrRunning.current = true
     const epoch = planEpoch.current
     let started = false
     setBusy(true); setError(''); setRun(null); setStudioPage('running')
@@ -378,17 +423,10 @@ export default function App() {
         started = true
         result = await apiRequest<Run>(`/api/runs/${resuming.runId}/resume`, session, { approved: true, workflow: { approved: true, steps } })
       } else {
-        const name = savedName.trim() || instruction.trim().slice(0, 80) || `${brandName} workflow`
-        let plan = savedPlan
-        if (!plan || plan.name !== name || plan.steps !== JSON.stringify(steps)) {
-          const saved = await apiRequest<{ workflow_id: string }>('/api/workflows', session, {
-            name, workflow: { approved: false, steps },
-          })
-          plan = { id: saved.workflow_id, name, steps: JSON.stringify(steps) }
-          setWorkflowsReload(count => count + 1)
-          if (planEpoch.current !== epoch) return
-          setSavedPlan(plan); setSavedName(name)
-        }
+        const plan = await saveCurrentPlan(session)
+        setWorkflowsReload(count => count + 1)
+        if (planEpoch.current !== epoch) return
+        setSavedPlan(plan); setSavedName(plan.name)
         started = true
         result = await apiRequest<Run>(`/api/workflows/${plan.id}/runs`, session, { approved: true })
       }
@@ -403,11 +441,11 @@ export default function App() {
         ? 'The connection dropped, so the outcome is unknown. Open this workflow under My workflows and check its past runs before running it again.'
         : cause instanceof Error ? cause.message : 'The workflow could not be run.')
       setStudioPage(current => current === 'running' ? 'review' : current)
-    } finally { setBusy(false) }
+    } finally { savingOrRunning.current = false; setBusy(false) }
   }
 
   async function openWorkflow(workflowId: string) {
-    if (!session) return
+    if (!session || busy) return
     const epoch = ++planEpoch.current
     setBusy(true); setError('')
     try {
@@ -440,6 +478,7 @@ export default function App() {
 
   function resumeRun(failed: Run) {
     const failedIndex = failed.definition.steps.findIndex(step => step.id === failed.failed_step_id)
+    if (failedIndex < 0) return
     startPlan(failed.definition.steps)
     setResuming({ runId: failed.run_id, failedIndex })
     setError(''); setStudioPage('review')
@@ -482,20 +521,18 @@ export default function App() {
   function gotoStudioPage(page: StudioPage) {
     setError('')
     setStudioPage(page)
-    if (page === 'prompt') startPlan([])
   }
 
-  if (sessionLoading) return <div className="boot-screen"><FlowMark /><span>Preparing your workspace…</span></div>
+  if (sessionLoading) return <main className="boot-screen"><LoadingSkeleton label="Preparing your workspace" kind="workspace" /></main>
 
-  return <div className="app-shell">
-    <div className="ambient ambient-one" /><div className="ambient ambient-two" />
+  return <div className={`app-shell view-${view}`}>
     <header className="topbar">
-      <a className="brand" href="#home" onClick={event => { event.preventDefault(); setView('home'); setStudioPage('prompt') }}><FlowMark /><span>{brandName}</span><span className="brand-tagline">{brandMotto}</span></a>
+      <a className="brand" href="#home" onClick={event => { event.preventDefault(); setView('home'); setStudioPage('prompt') }}><span>{brandName}</span></a>
       <nav className="top-nav" aria-label="Main navigation">
         {view === 'home' ? <>
-          <a href="#product" onClick={event => { event.preventDefault(); document.getElementById('product')?.scrollIntoView({ behavior: 'smooth' }) }}>Product</a>
-          <a href="#how-it-works" onClick={event => { event.preventDefault(); document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' }) }}>How it works</a>
-          <a href="#security" onClick={event => { event.preventDefault(); document.getElementById('security')?.scrollIntoView({ behavior: 'smooth' }) }}>Security</a>
+          <a href="#product">Demo</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="https://github.com/nitish496/SPRINIX-public" target="_blank" rel="noreferrer">Source ↗</a>
         </> : session ? <>
           <button className={studioPage === 'prompt' || studioPage === 'review' || studioPage === 'running' || studioPage === 'results' ? 'active' : ''} onClick={() => gotoStudioPage('prompt')}>Build</button>
           <button className={studioPage === 'workflows' ? 'active' : ''} onClick={() => gotoStudioPage('workflows')}>My workflows</button>
@@ -509,24 +546,30 @@ export default function App() {
         </> : session ? <>
           <span className="connected-pill"><i /> Connected</span>
           <button className="avatar-button" aria-label="Sign out" title="Sign out" onClick={signOut}>{session.user.email?.slice(0, 1).toUpperCase() || 'U'}</button>
-        </> : <span className="connected-pill"><i className="offline-dot" /> Secure sign in</span>}
+        </> : <span className="connected-pill"><i className="offline-dot" /> Account access</span>}
       </div>
     </header>
 
-    {view === 'home' && <HomePage onStart={enterStudio} />}
+    {view === 'home' && <HomePage onStart={enterStudio} onUse={(plan, prompt) => { openSample(plan, prompt); setView(session ? 'studio' : 'auth') }} />}
 
     {view === 'auth' && <section className="auth-page">
       <div className="auth-shell">
-        <div className="auth-art-panel">
-          <div className="auth-version">{brandName} <span>· WORKFLOW ENGINE</span></div>
-          <RobotIllustration />
-          <div className="auth-art-copy"><h2>Ideas in. Busywork out.</h2><p>Good to see you again. Your work stays organized, reviewed, and ready when you are.</p></div>
-          <div className="auth-orbit orbit-a"/><div className="auth-orbit orbit-b"/>
-        </div>
+        <aside className="auth-art-panel">
+          <span className="brand"> SPRINIX</span>
+          <div className="auth-art-copy">
+            <h2>Your workflow, from draft to results</h2>
+            <p>Sign in to save drafts, approve runs, and pick up where you left off.</p>
+          </div>
+          <ol className="auth-sequence">
+            <li><span aria-hidden="true">01</span> Draft a plan</li>
+            <li><span aria-hidden="true">02</span> Review and approve</li>
+            <li><span aria-hidden="true">03</span> Inspect the results</li>
+          </ol>
+        </aside>
         <div className="auth-form-panel">
           <div className="eyebrow"><span className="eyebrow-dot" /> {brandMotto}</div>
-          <h1>{recoveringPassword ? 'Choose a new password.' : authMode === 'signin' ? 'Welcome back.' : 'Create your account.'}</h1>
-          <p className="auth-subtitle">{recoveringPassword ? 'Choose a strong password for your account.' : authMode === 'signin' ? 'Sign in and pick up where you left off.' : 'A calm place for your next great workflow.'}</p>
+          <h1>{recoveringPassword ? 'Choose a new password.' : authMode === 'signin' ? 'Sign in to Studio' : 'Create an account'}</h1>
+          <p className="auth-subtitle">{recoveringPassword ? 'Choose a strong password for your account.' : authMode === 'signin' ? 'Sign in and pick up where you left off.' : 'Create an account to save your work.'}</p>
           {!recoveringPassword && <button className="google-button" onClick={() => void signInWithGoogle()} disabled={busy || !configurationReady}><GoogleMark /> Continue with Google</button>}
           {!recoveringPassword && <div className="divider"><span /> <small>OR CONTINUE WITH EMAIL</small> <span /></div>}
           <form className="auth-form" onSubmit={submitAuth}>
@@ -542,25 +585,24 @@ export default function App() {
           <p className="auth-legal">By continuing, you agree to keep your workflows and connected data under your control.</p>
         </div>
       </div>
-      <div className="auth-footer"><span>© 2026 {brandName} · {brandMotto}</span><span>Documentation&nbsp;&nbsp;&nbsp; Privacy</span></div>
+      <div className="auth-footer"><span>© 2026 {brandName} · {brandMotto}</span><a href="https://github.com/nitish496/SPRINIX-public/blob/main/README.md">Documentation</a></div>
     </section>}
 
     {view === 'studio' && session && <main className="studio-page">
       <div className="studio-shell">
-        <div className="studio-topline"><span className="eyebrow"><span className="eyebrow-dot" /> WORKFLOW STUDIO <span className="muted-mono">· V2.4</span></span><span className="engine-pill"><i /> {plannerReady ? 'SESSION SECURE' : 'CONNECTING'}</span></div>
+        <div className="studio-topline"><span className="eyebrow"><span className="eyebrow-dot" /> WORKFLOW STUDIO</span><span className="engine-pill"><i /> {plannerReady ? 'SIGNED IN' : 'CONNECTING'}</span></div>
 
         {studioPage === 'prompt' && <section className="prompt-workspace">
-          <div className="workspace-kicker"><span className="kicker-chip">{brandName} CORE</span><span>·</span><span>AUTOMATION ORCHESTRATION</span></div>
-          <h1>What would you like to<br className="desktop-break" /> automate<span className="orange-period">?</span></h1>
-          <p className="workspace-subtitle">Describe your objective in plain words. We’ll generate a verifiable execution plan.</p>
+
+          <h1>Build a workflow<span className="orange-period">.</span></h1>
+          <p className="workspace-subtitle">Describe the CSV task, start from a sample, or import a workflow draft.</p>
           <div className="composer-card">
             <label className="sr-only" htmlFor="workflow-prompt">Describe the workflow you want to automate</label>
-            <textarea id="workflow-prompt" rows={4} maxLength={2000} placeholder="Read student scores from students.csv, find students who scored under 40, and create a summary report with recommendations…" value={instruction} onChange={event => setInstruction(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void createPlan() }} />
+            <textarea id="workflow-prompt" rows={4} maxLength={2000} placeholder="Read students.csv, find scores below 40, and create a report…" value={instruction} onChange={event => setInstruction(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void createPlan() }} />
             <div className="composer-foot"><span className="composer-hint"><Icon name="lock" /> Your request is sent to the configured AI planner. Review the plan before it runs.</span><button className="primary-button" disabled={busy || !instruction.trim()} onClick={() => void createPlan()}>{busy ? <><span className="spinner"/> Planning…</> : <>Create workflow <Icon name="arrow" /></>}</button></div>
           </div>
           {error && <div className="inline-alert centered-alert" role="alert">{error}</div>}
-          <div className="template-row"><span className="mono-label">TEMPLATES</span><button onClick={useSamplePlan}><Icon name="data" /> Analyze a spreadsheet</button><button onClick={useSamplePlan}><Icon name="file" /> Create a report</button></div>
-          <div className="capability-row"><span><Icon name="bolt" /> Instant plan synthesis</span><span><Icon name="lock" /> Deterministic execution</span><span><Icon name="check" /> Review before run</span></div>
+          <div className="template-row"><span className="mono-label">TEMPLATES</span><button onClick={useSamplePlan}><Icon name="data" /> Analyze a spreadsheet</button><button onClick={() => fileInput.current?.click()}><Icon name="file" /> Import JSON draft</button>{steps.length > 0 && <button onClick={() => gotoStudioPage('review')}>Return to draft</button>}<input ref={fileInput} type="file" accept=".json,application/json" aria-label="Import workflow JSON file" className="sr-only" tabIndex={-1} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importPlan(file) }} /></div>
           <div className="stage-track"><b className="current"><i>1</i> Describe</b><span/><b><i>2</i> Review plan</b><span/><b><i>3</i> Run</b><span/><b><i>4</i> Results</b></div>
         </section>}
 
@@ -568,18 +610,18 @@ export default function App() {
           steps={steps} name={savedName} instruction={instruction} onNameChange={setSavedName} validated={planValidated} approved={approved} busy={busy}
           onApprove={setApproved} onValidate={() => void validatePlan()} onRun={() => void executePlan()} onEdit={editStep}
           onAdd={addStep} onRemoveLast={removeLastStep} onBack={() => gotoStudioPage('prompt')} error={error}
-          lockedCount={resuming?.failedIndex ?? 0} resuming={Boolean(resuming)} pastRuns={pastRuns} onOpenRun={runId => void openRun(runId)}
+          lockedCount={resuming?.failedIndex ?? 0} resuming={Boolean(resuming)} pastRuns={pastRuns} onSave={() => void saveDraft()} onExport={exportPlan} saveNotice={saveNotice} onOpenRun={runId => void openRun(runId)}
         />}
 
-        {studioPage === 'running' && <section className="run-state"><div className="runtime-bar"><span>RUNTIME KERNEL V2.4</span><span><i/> Signed-in session active</span><span>SIMULATE <b>Running</b></span></div><span className="eyebrow"><span className="eyebrow-dot"/> WORKFLOW IN PROGRESS</span><h1>On it. Let me cook<span className="orange-period">.</span></h1><p>Your approved workflow is running. We’ll show the results as soon as it’s ready.</p><div className="run-spinner"><i/><b/></div><div className="run-steps">{steps.map((step,index)=><div className="run-step" key={step.id}><span className="run-step-number">{String(index+1).padStart(2,'0')}</span><span>{describeStep(step)}</span><b>{index===0?'Queued':'Waiting'}</b></div>)}</div><div className="runtime-note"><Icon name="lock"/> Only the actions you reviewed can run.</div></section>}
+        {studioPage === 'running' && <section className="run-state"><div className="runtime-bar"><span>Execution</span><span><i/> Signed-in session active</span></div><span className="eyebrow"><span className="eyebrow-dot"/> Execution in progress</span><h1>Running your workflow<span className="orange-period">.</span></h1><p>Your approved workflow is running. We’ll show the results as soon as it’s ready.</p><div className="run-spinner"><i/><b/></div><div className="run-steps">{steps.map((step,index)=><div className="run-step" key={step.id}><span className="run-step-number">{String(index+1).padStart(2,'0')}</span><span>{describeStep(step)}</span><b>{index===0?'Queued':'Waiting'}</b></div>)}</div><div className="runtime-note"><Icon name="lock"/> Only the actions you reviewed can run.</div></section>}
 
-        {studioPage === 'results' && <ResultsPage run={run} session={session} onAgain={() => gotoStudioPage('prompt')} onResume={resumeRun} />}
+        {studioPage === 'results' && <ResultsPage run={run} session={session} onAgain={() => { startPlan([]); setInstruction(''); gotoStudioPage('prompt') }} onResume={resumeRun} />}
 
-        {studioPage === 'workflows' && <section className="saved-page"><div className="eyebrow"><span className="eyebrow-dot"/> YOUR WORKSPACE</div><h1>My workflows</h1><p className="workspace-subtitle">Saved workflows and their past runs, scoped to your account.</p>{error && <div className="inline-alert" role="alert">{error}</div>}{workflowsStatus === 'error' && <div className="inline-alert" role="alert">Your saved workflows could not be loaded. <button className="text-link strong" onClick={() => setWorkflowsReload(count => count + 1)}>Try again</button></div>}{savedWorkflows.length ? <div className="saved-list">{savedWorkflows.map(item=><button key={item.workflow_id} className="saved-card" onClick={()=>void openWorkflow(item.workflow_id)}><span className="saved-icon"><Icon name="branch"/></span><span><b>{item.name}</b><small>Updated {item.updated_at ? new Date(item.updated_at).toLocaleDateString() : 'recently'}</small></span><Icon name="arrow"/></button>)}</div> : workflowsStatus === 'loading' ? <p className="workspace-subtitle" role="status">Loading your workflows…</p> : workflowsStatus === 'ready' && <div className="empty-state"><span className="empty-icon"><Icon name="file"/></span><h2>No saved workflows yet</h2><p>Create a plan and run it once. Your workflow will show up here.</p><button className="primary-button" onClick={()=>gotoStudioPage('prompt')}>Start a workflow <Icon name="arrow"/></button></div>}</section>}
+        {studioPage === 'workflows' && <section className="saved-page"><div className="eyebrow"><span className="eyebrow-dot"/> YOUR WORKSPACE</div><h1>My workflows</h1><p className="workspace-subtitle">Saved workflows and their past runs, scoped to your account.</p>{error && <div className="inline-alert" role="alert">{error}</div>}{workflowsStatus === 'error' && <div className="inline-alert" role="alert">Your saved workflows could not be loaded. <button className="text-link strong" onClick={() => setWorkflowsReload(count => count + 1)}>Try again</button></div>}{savedWorkflows.length ? <><label className="workflow-search">Search workflows<input type="search" value={workflowSearch} onChange={event => setWorkflowSearch(event.target.value)} placeholder="Find by name" /></label><div className="saved-list">{visibleWorkflows.map(item=><button key={item.workflow_id} className="saved-card" disabled={busy} onClick={()=>void openWorkflow(item.workflow_id)}><span className="saved-icon"><Icon name="branch"/></span><span><b>{item.name}</b><small>Updated {item.updated_at ? new Date(item.updated_at).toLocaleDateString() : 'recently'}</small></span><Icon name="arrow"/></button>)}{!visibleWorkflows.length && <p role="status">No workflows match your search.</p>}</div></> : workflowsStatus === 'loading' ? <LoadingSkeleton label="Loading your workflows" kind="list" /> : workflowsStatus === 'ready' && <div className="empty-state"><span className="empty-icon"><Icon name="file"/></span><h2>No saved workflows yet</h2><p>Create a plan and run it once. Your workflow will show up here.</p><button className="primary-button" onClick={()=>gotoStudioPage('prompt')}>Start a workflow <Icon name="arrow"/></button></div>}</section>}
 
         {studioPage === 'settings' && <section className="saved-page"><div className="eyebrow"><span className="eyebrow-dot"/> WORKSPACE SETTINGS</div><h1>Settings</h1><p className="workspace-subtitle">Your account is managed by Supabase Auth.</p><div className="settings-card"><div className="settings-icon"><Icon name="user"/></div><div><span className="mono-label">SIGNED IN AS</span><strong>{session.user.email || session.user.id}</strong></div></div><div className="settings-card"><div className="settings-icon lavender"><Icon name="spark"/></div><div><span className="mono-label">AI PLANNER</span><strong>Gemini is configured by the service owner</strong><small>API keys are stored on the backend and never in this browser.</small></div><span className="status-tag">{error || 'Server setting'}</span></div><button className="danger-quiet" onClick={()=>void signOut()}>Sign out</button></section>}
 
-        <footer className="studio-footer"><span>© 2026 {brandName} · {brandMotto}</span><span>Safe by design <i/></span></footer>
+        <footer className="studio-footer"><span>© 2026 {brandName} · {brandMotto}</span><a href="https://github.com/nitish496/SPRINIX-public/blob/main/README.md" target="_blank" rel="noreferrer">Documentation ↗</a></footer>
       </div>
       {editingStep && <div className="modal-scrim" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setEditingStep(null)}}><section className="edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-title"><div className="modal-head"><div><span className="mono-label">EDIT STEP · {editingStep.toUpperCase()}</span><h2 id="edit-title">Step settings</h2></div><button className="icon-button" aria-label="Close" onClick={()=>setEditingStep(null)}>×</button></div><p>Update the parameters for this allowlisted action. The backend validates every field before execution.</p><label className="mono-label" htmlFor="step-params">PARAMETERS · JSON</label><textarea id="step-params" className="code-editor" value={editingText} onChange={event=>setEditingText(event.target.value)} spellCheck={false}/>{stepEditorError&&<p className="inline-alert">{stepEditorError}</p>}<div className="modal-actions"><button className="quiet-button" onClick={()=>setEditingStep(null)}>Cancel</button><button className="primary-button" onClick={saveStepEdit}>Save changes</button></div></section></div>}
       {settingsOpen && <div className="modal-scrim" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setSettingsOpen(false)}}><section className="edit-modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="modal-head"><div><span className="mono-label">{brandName}</span><h2 id="settings-title">Connections</h2></div><button className="icon-button" aria-label="Close" onClick={()=>setSettingsOpen(false)}>×</button></div><div className="settings-card"><div className="settings-icon lavender"><Icon name="spark"/></div><div><span className="mono-label">GEMINI PLANNER</span><strong>Configured on the backend</strong><small>For your safety, API keys are never entered or stored in this browser.</small></div></div><div className="settings-card"><div className="settings-icon"><Icon name="lock"/></div><div><span className="mono-label">SUPABASE AUTH</span><strong>{configurationReady?'Connected to sign-in':'Setup required'}</strong><small>The service verifies your signed session before accessing workflows.</small></div></div><button className="primary-button modal-done" onClick={()=>setSettingsOpen(false)}>Done</button></section></div>}
@@ -587,26 +629,77 @@ export default function App() {
   </div>
 }
 
-function HomePage({ onStart }: { onStart: () => void }) {
-  return <main className="home-page">
-    <section className="home-hero">
-      <div className="hero-badge"><i/> AI AUTOMATION · REVIEW FIRST</div>
-      <h1>Describe.<br/><span>Automate. Achieve.</span></h1>
-      <p>Turn plain language into clear, reviewable workflows.</p>
-      <div className="hero-actions"><button className="primary-button large" onClick={onStart}><Icon name="bolt"/> Start building</button><a className="secondary-button" href="#how-it-works">How it works <Icon name="arrow"/></a></div>
-      <div className="hero-proof"><span><Icon name="check"/> Safe by design</span><span>·</span><span>Review before execution</span></div>
-      <div className="pipeline-stage" aria-label="A workflow moves through four reviewed steps">
-        <div className="pipeline-glow"/><div className="pipeline-grid"/>
-        <div className="pipeline-cards">
-          {[['01','Describe','Plain-language intent','✦'],['02','Shape the plan','Structured steps','⑂'],['03','Review','You stay in control','✓'],['04','Run safely','Trusted actions','▤']].map(([n,title,desc,icon])=><article className="pipeline-card" key={n}><span className="pipeline-kicker">STEP {n}<i/></span><b><span>{icon}</span>{title}</b><small>{desc}</small><span className="pipeline-code">{n==='01'?'natural language':n==='02'?'validated JSON':n==='03'?'human approval':'fixed actions'}</span></article>)}
+function LoadingSkeleton({ label, kind }: { label: string; kind: 'workspace' | 'list' }) {
+  return <div className={`loading-layout loading-layout--${kind}`} role="status" aria-label={label}>
+    <span className="sr-only">{label}</span>
+    <div aria-hidden="true" className="loading-paper">
+      {kind === 'workspace' && <div className="skeleton-line skeleton-heading" />}
+      {[0, 1, 2].map(row => <div key={row} className="skeleton-row"><i className="skeleton-line" /><i className="skeleton-line" /><i className="skeleton-line" /></div>)}
+    </div>
+  </div>
+}
+
+function HomePage({ onStart, onUse }: { onStart: () => void; onUse: (steps: Step[], instruction: string) => void }) {
+  const processSection = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const element = processSection.current
+    if (!element || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return
+        const section = entry.target as HTMLElement
+        section.dataset.revealed = 'true'
+        observer.unobserve(entry.target)
+      })
+    }, { threshold: .18 })
+    const sections = [element, document.getElementById('report-preview')]
+    sections.forEach(section => { if (section) observer.observe(section) })
+    return () => observer.disconnect()
+  }, [])
+
+  const sample = sampleResult(40)
+  return <main id="home" className="product-home">
+    <section className="product-hero" aria-labelledby="hero-heading">
+      <div className="product-copy">
+        <h1 id="hero-heading">Know what <em>runs.</em></h1>
+        <div className="product-intro">
+          <p>Build a CSV workflow. Review each step. Decide when it runs.</p>
+          <button className="product-studio-link" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
         </div>
-        <div className="orbit-line orbit-line-one"/><div className="orbit-line orbit-line-two"/>
+      </div>
+      <div id="product" className="product-preview"><DemoWorkbench onUse={onUse} /></div>
+    </section>
+    <section id="how-it-works" ref={processSection} className="product-process" aria-labelledby="process-heading">
+      <header><h2 id="process-heading">From draft<br />to results</h2></header>
+      <ol className="product-process-steps">
+        <li><h3>Draft the workflow</h3><p>Start with a sample, import a draft, or try the optional planner.</p></li>
+        <li><h3>Review every action</h3><p>Check the inputs and the order. Editing a step clears your approval.</p></li>
+        <li><h3>Inspect the run</h3><p>Follow the execution log, search the output, and export the rows you need.</p></li>
+      </ol>
+    </section>
+    <section id="report-preview" className="product-close" aria-labelledby="close-heading">
+      <div className="closing-copy">
+        <h2 id="close-heading">A result<br />you can check.</h2>
+        <p>Trace a number back to its source rows, or take the report with you.</p>
+        <button className="closing-action" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
+      </div>
+      <div className="report-sheet" aria-label="Sample report for scores below 40">
+        <div className="report-sheet-head"><strong>Class score report</strong><span>students.csv</span></div>
+        <div className="report-metrics"><div><small>Scores below 40</small><strong>{sample.rows.length}</strong></div><div><small>Class average</small><strong>{sample.average}</strong></div></div>
+        <ul>{sample.rows.map(row => <li key={row.name}>{row.name}<b>{row.score}</b></li>)}</ul>
+        <button className="text-link" onClick={() => downloadFile(JSON.stringify({ threshold: 40, ...sample }, null, 2), 'application/json', 'sprinix-browser-sample.json')}>Download sample results <span aria-hidden="true">↓</span></button>
       </div>
     </section>
-    <section id="how-it-works" className="content-section process-section"><div className="section-eyebrow">PROCESS</div><h2>From prompt to artifact</h2><p className="section-lead">A deterministic execution loop engineered for clarity and control.</p><div className="process-grid">{[['01','Describe','Natural language becomes a structured plan with named actions.','⌕'],['02','Review','Inspect each step, validate the plan, and approve what runs.','⧉'],['03','Execute','Run a bounded workflow and inspect results with clear logs.','◈']].map(([n,title,copy,icon])=><article className="process-card" key={n}><div className="process-top"><span>PHASE {n}</span><i>{icon}</i></div><h3>{title}</h3><p>{copy}</p><div className="process-foot"><span>{n==='01'?'Intent compilation':n==='02'?'Human verification':'Deterministic runtime'}</span><b>{n==='01'?'Ready':n==='02'?'Gated':'Bounded'}</b></div></article>)}</div></section>
-    <section id="product" className="content-section templates-section"><div className="section-eyebrow">TEMPLATES</div><h2>Start with a useful blueprint</h2><p className="section-lead">Small, focused workflows built from the actions SPRINIX supports.</p><div className="template-grid">{[['DATA PIPELINE','CSV analysis','Filter rows, sort values, and calculate useful summaries.','▤'],['REVIEW FLOW','Conditional checks','Branch on validated results and keep each decision visible.','⑂'],['DOCUMENTS','Report generation','Gather workflow outputs into a downloadable JSON report.','▧']].map(([tag,title,copy,icon])=><article className="template-card" key={title}><div className="template-icon"><span>{icon}</span><small>{tag}</small></div><h3>{title}</h3><p>{copy}</p><button onClick={onStart}>Inspect workflow <Icon name="arrow"/></button></article>)}</div></section>
-    <section id="security" className="bottom-cta"><div className="section-eyebrow">READY TO BUILD?</div><h2>Make the next step clear.</h2><p>Start with plain language. Keep the final say.</p><button className="primary-button large" onClick={onStart}><Icon name="bolt"/> Start building</button></section>
-    <footer className="home-footer"><a className="brand" href="#home"><FlowMark/><span>{brandName}</span></a><span><i/> All systems nominal</span><nav><a href="#security">Security</a><a href="#how-it-works">How it works</a><small>© 2026 {brandName}</small></nav></footer>
+    <footer className="product-footer">
+      <a className="brand" href="#home">{brandName}</a>
+      <nav aria-label="Footer">
+        <a href="#product">Demo</a>
+        <a href="#how-it-works">Workflow</a>
+        <a href="https://github.com/nitish496/SPRINIX-public#readme">Documentation</a>
+        <a href="https://github.com/nitish496/SPRINIX-public">Source</a>
+        <a href="https://github.com/nitish496/SPRINIX-public/blob/main/LICENSE">License</a>
+      </nav>
+    </footer>
   </main>
 }
 
@@ -615,17 +708,19 @@ function ReviewPage(props: {
   onApprove: (value: boolean)=>void; onValidate: ()=>void; onRun: ()=>void; onEdit: (step: Step)=>void;
   onAdd: (action: string)=>void; onRemoveLast: ()=>void; onBack: ()=>void; error: string;
   lockedCount: number; resuming: boolean; pastRuns: RunSummary[]; onOpenRun: (runId: string)=>void;
+  onSave: ()=>void; onExport: ()=>void; saveNotice: string;
 }) {
   const {steps,name,onNameChange,validated,approved,busy,onApprove,onValidate,onRun,onEdit,onAdd,onRemoveLast,onBack,error,lockedCount,resuming,pastRuns,onOpenRun}=props
   const [newAction,setNewAction]=useState('')
   return <section className="review-page">
     <div className="review-heading"><div className="workspace-kicker"><span className="kicker-chip">{resuming?'RUN STOPPED':'PLAN CREATED'}</span><span>·</span><span>REVIEW BEFORE RUNNING</span></div><h1>{resuming?'Fix and resume':'Your workflow'}</h1><p>{resuming?`Fix step-${lockedCount+1}, then validate and approve the plan again. Finished steps are kept and will not run twice.`:'Review the steps below. Nothing runs until you approve it.'}</p></div>
     <div className="request-summary"><Icon name="spark"/><div><span className="mono-label">INITIAL PROMPT</span><p>{props.instruction || 'Review the workflow plan generated from your request.'}</p></div><button className="text-link" onClick={onBack}>Edit request</button></div>
-    <div className="review-step-list">{steps.map((step,index)=><article className="review-step" key={step.id}><span className="drag-handle">⠿</span><span className={`step-symbol symbol-${step.action}`}><ActionGlyph action={step.action}/></span><div className="review-step-copy"><span className="mono-label">{String(index+1).padStart(2,'0')} · {step.action.replaceAll('_',' ').toUpperCase()}</span><strong>{describeStep(step)}</strong><small>{summarizeParams(step.params)}</small></div><button className="step-menu" onClick={()=>onEdit(step)} disabled={index<lockedCount} title={index<lockedCount?'Already finished':undefined} aria-label={`Edit ${step.id}`}>⋮</button></article>)}</div>
+    <div className="review-step-list">{steps.map((step,index)=><article className="review-step" key={step.id}><span className={`step-symbol symbol-${step.action}`}><ActionGlyph action={step.action}/></span><div className="review-step-copy"><span className="mono-label">{String(index+1).padStart(2,'0')} · {step.action.replaceAll('_',' ').toUpperCase()}</span><strong>{describeStep(step)}</strong><small>{summarizeParams(step.params)}</small></div><button className="step-menu" onClick={()=>onEdit(step)} disabled={index<lockedCount} title={index<lockedCount?'Already finished':undefined} aria-label={`Edit ${step.id}`}>⋮</button></article>)}</div>
     <div className="add-step-row"><select aria-label="Choose an action to add" value={newAction} onChange={event=>setNewAction(event.target.value)}><option value="">Choose an action…</option><option value="load_csv">Read a CSV file</option><option value="filter_rows">Filter rows</option><option value="sort_rows">Sort rows</option><option value="calculate_stats">Calculate statistics</option><option value="generate_report">Generate a report</option></select><button className="quiet-button" disabled={!newAction||steps.length>=maxSteps} onClick={()=>{onAdd(newAction);setNewAction('')}}><Icon name="check"/> Add step</button>{steps.length>lockedCount+1&&<button className="remove-last" onClick={onRemoveLast}>Remove last</button>}</div>
     {!resuming&&<label className="workflow-name"><span className="mono-label">SAVE AS</span><input value={name} onChange={event=>onNameChange(event.target.value)} placeholder="Name this workflow" maxLength={120}/></label>}
+    <div className="review-draft-tools"><button className="secondary-button" onClick={props.onExport} disabled={!steps.length}>Export JSON</button>{!resuming && <button className="secondary-button" onClick={props.onSave} disabled={!validated || busy}>Save draft</button>}{props.saveNotice && <span role="status">{props.saveNotice}</span>}</div>
     {pastRuns.length>0&&<div className="past-runs"><span className="mono-label">PAST RUNS</span>{pastRuns.map(item=><button key={item.run_id} className="text-link" disabled={busy} onClick={()=>onOpenRun(item.run_id)}>{new Date(item.created_at).toLocaleString()} · {item.status}</button>)}</div>}
-    <div className="review-safety"><span className="safety-icon"><Icon name="lock"/></span><div><strong>Estimated time · depends on the plan</strong><span>Runs only the reviewed actions on SPRINIX’s bundled sample CSV. No external files or services are changed.</span></div><span className="read-only-tag">SAMPLE DATA</span></div>
+    <div className="review-safety"><span className="safety-icon"><Icon name="lock"/></span><div><strong>Run scope</strong><span>The runner uses files in the configured data folder and writes reports for your account.</span></div></div>
     {error&&<div className="inline-alert" role="alert">{error}</div>}
     <div className="review-actions"><button className="quiet-button" onClick={onBack}><Icon name="back"/> Edit request</button><button className="secondary-button" onClick={onValidate} disabled={busy}>{busy?'Checking…':validated?<><Icon name="check"/> Plan verified</>:'Validate plan'}</button><label className={`approve-check ${validated?'enabled':''}`}><input type="checkbox" checked={approved} onChange={event=>onApprove(event.target.checked)} disabled={!validated}/><span className="check-box">✓</span><span>I reviewed and approve this plan</span></label><button className="primary-button run-button" onClick={onRun} disabled={busy||!validated||!approved}>{busy?<><span className="spinner"/> Running…</>:resuming?'Resume run':'Run workflow'} <Icon name="arrow"/></button></div>
   </section>
@@ -640,6 +735,7 @@ function ResultsPage({run,session,onAgain,onResume}:{run:Run|null;session:Sessio
   async function downloadReport(stepId: string, path: string) {
     setDownloading(stepId); setDownloadError('')
     try {
+      if (!/^\/api\/reports\/[a-f0-9-]+$/i.test(path)) throw new Error('The service returned an invalid report link.')
       const blob = await (await apiFetch(path, session)).blob()
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
@@ -653,13 +749,19 @@ function ResultsPage({run,session,onAgain,onResume}:{run:Run|null;session:Sessio
   const finished = steps.filter(step => step.id in results).reverse()
   const statsStep = finished.find(step => step.action === 'calculate_stats')
   const stats = statsStep && results[statsStep.id] as { average: number; count: number }
-  const filterStep = finished.find(step => step.action === 'filter_rows')
+  const filterStep = finished.find(step => step.action === 'filter_rows' && Array.isArray(results[step.id]))
   const rowsStep = filterStep || finished.find(step => Array.isArray(results[step.id]))
+  const outputs = steps.flatMap(step => {
+    const rows = results[step.id]
+    if (!Array.isArray(rows) || !rows.every(row => row && typeof row === 'object' && !Array.isArray(row))) return []
+    return [{ id: step.id, label: describeStep(step), rows: rows as Row[] }]
+  })
   const reports = steps.filter(step => step.action === 'generate_report' && step.id in results)
   const succeeded = run.status === 'succeeded', running = run.status === 'running'
   return <section className="results-page">
     <div className="results-hero"><span className="eyebrow"><span className="eyebrow-dot"/> {succeeded?'EXECUTION COMPLETE':running?'STILL RUNNING':'RUN STOPPED'}</span><h1>{succeeded?'Your workflow is done.':running?'This run is not finished.':'A step needs attention.'}</h1><p>{succeeded?'Your results are ready to inspect.':running?'Open it again from My workflows in a moment.':run.failed_step_id?'Review the log below, then fix the step and resume. Finished steps are kept.':'This run cannot be resumed. Run the workflow again to start over.'}</p></div>
     <div className="result-summary-grid"><article><span className="mono-label">{filterStep?'MATCHING ROWS':'ROWS'}</span><strong>{rowsStep?(results[rowsStep.id] as unknown[]).length:'—'}</strong><small>{rowsStep?describeStep(rowsStep):'no rows produced'}</small></article><article><span className="mono-label">AVERAGE</span><strong>{stats?stats.average:'—'}</strong><small>{stats?`${stats.count} ${statsStep.params.column} values`:'no statistics calculated'}</small></article><article><span className="mono-label">REPORT</span>{reports.length?reports.map(step=><button key={step.id} className="report-link" type="button" onClick={()=>void downloadReport(step.id,(results[step.id] as { download_path: string }).download_path)} disabled={Boolean(downloading)}><Icon name="file"/> {downloading===step.id?'Preparing report…':reports.length>1?`Download ${step.params.title||step.id}`:'Download report'} <Icon name="arrow"/></button>):<strong>—</strong>}<small>Run {runId.slice(0,8)}</small>{downloadError&&<small className="download-error" role="alert">{downloadError}</small>}</article></div>
+    <ResultExplorer key={runId} outputs={outputs} />
     <div className="execution-card"><div className="execution-card-head"><div><span className="mono-label">EXECUTION LOG</span><h2>{run.logs.length} log entries</h2></div><span className={`status-chip ${succeeded?'success':'failed'}`}><i/>{run.status}</span></div><ol className="execution-log">{run.logs.map((log,index)=><li key={`${log.step_id}-${index}`}><span className={`log-state ${log.status==='succeeded'||log.status==='skipped'?'ok':'bad'}`}>{log.status==='succeeded'?'✓':log.status==='skipped'?'–':'!'}</span><div><strong>{actionNames[log.action]||log.action}</strong><small>{log.step_id}{log.error?` · ${log.error}`:''}</small></div><span className="mono-label">{log.status.toUpperCase()}</span></li>)}</ol></div>
     <div className="results-bottom"><button className="quiet-button" onClick={onAgain}><Icon name="back"/> Build another workflow</button>{run.status==='failed'&&run.failed_step_id&&<button className="primary-button" onClick={()=>onResume(run)}>Fix and resume</button>}<span>{steps.length} reviewed actions · results belong to your account</span></div>
   </section>

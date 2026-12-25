@@ -164,3 +164,38 @@ test('a failed workflow list is not shown as an empty one', async () => {
   await waitFor(() => screen.getByText(/could not be loaded/))
   expect(screen.queryByText('No saved workflows yet')).toBeNull()
 })
+
+test('saving a validated draft persists it without starting a run', async () => {
+  await openSample()
+  fireEvent.click(screen.getByText('Validate plan'))
+  await screen.findByText('Plan verified')
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await screen.findByText('Draft saved in My workflows.')
+  const saves = calls.filter(call => call.route === 'POST /api/workflows')
+  expect(saves).toHaveLength(1)
+  expect(saves[0].body.workflow.approved).toBe(false)
+  expect(calls.some(call => call.route.endsWith('/runs'))).toBe(false)
+  expect(runButton().disabled).toBe(true)
+})
+
+test('imported approval is discarded and the plan must be validated', async () => {
+  render(<App />)
+  await prompt()
+  const file = Object.assign(new File(['{}'], 'plan.json'), {
+    text: async () => JSON.stringify({ name: 'From a JSON file', approved: true, steps: [load, filter('score', 'gte', 65)] }),
+  })
+  fireEvent.change(screen.getByLabelText('Import workflow JSON file'), { target: { files: [file] } })
+  await screen.findByText('Keep rows with score at least 65')
+  expect(screen.getByDisplayValue('From a JSON file')).toBeTruthy()
+  expect(approval().checked).toBe(false)
+  expect(runButton().disabled).toBe(true)
+  expect(calls.some(call => call.route === 'POST /api/workflows')).toBe(false)
+})
+
+test('a successful HTTP response cannot verify a rejected plan', async () => {
+  routes['POST /api/workflows/validate'] = () => ({ body: { valid: false } })
+  await openSample()
+  fireEvent.click(screen.getByText('Validate plan'))
+  await screen.findByText(/did not confirm/)
+  expect(runButton().disabled).toBe(true)
+})

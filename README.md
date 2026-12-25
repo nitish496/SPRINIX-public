@@ -2,9 +2,9 @@
 
 **Review the plan before running a CSV workflow.**
 
-SPRINIX is a coursework prototype for small data tasks. Load a CSV, preview its steps, approve the run, and download the resulting JSON report. The bundled [demo dataset](data/students.csv) uses numbered fictional student labels.
+SPRINIX is a coursework prototype for small data tasks. Draft a workflow, review its steps, approve the run, and inspect the results. The homepage includes an interactive sample you can run without an account. The bundled [demo dataset](data/students.csv) uses numbered fictional student labels.
 
-![SPRINIX homepage with its workflow builder and approval flow](docs/images/workflow-home.jpg)
+![The SPRINIX homepage and its interactive class score worksheet](docs/images/workflow-home.jpg)
 
 `Python` · `FastAPI` · `React` · `TypeScript` · `SQLite` · `Supabase Auth`
 
@@ -12,10 +12,10 @@ SPRINIX is a coursework prototype for small data tasks. Load a CSV, preview its 
 
 | Stage | What you can do |
 | --- | --- |
-| **Draft** | Assemble a workflow or ask the optional Gemini planner for a draft. |
-| **Review** | Preview the ordered steps and validate the plan before approval. |
+| **Draft** | Try the browser sample, import a JSON draft, or use the optional Gemini planner. |
+| **Review** | Inspect the ordered steps, validate the plan, and save a draft without running it. |
 | **Run** | Approve the workflow to run approved actions. Review interrupted runs before resuming. |
-| **Export** | Download a JSON report or revisit the run from your saved history. |
+| **Export** | Search and export rows as CSV, download a JSON report, or revisit run history. |
 
 The engine exposes six actions: load, filter, sort, summarize, generate a report, and branch. Its action registry controls execution. The optional Gemini planner returns unapproved drafts. Live Gemini access is unverified.
 
@@ -39,7 +39,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open the address Vite prints. To sign in and run workflows, follow the [configuration guide](docs/configuration-and-api.md) to connect your own Supabase project to the frontend and backend. One API process should own the SQLite file.
+Open the address Vite prints and try the sample worksheet. To sign in and run workflows, follow the [configuration guide](docs/configuration-and-api.md) to connect your own Supabase project to the frontend and backend. One API process should own the SQLite file.
 
 ## Explore
 

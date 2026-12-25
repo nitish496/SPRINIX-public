@@ -9,6 +9,9 @@
     "test": "vitest run --maxWorkers=2"
   },
   "dependencies": {
+    "@fontsource-variable/source-sans-3": "5.3.2",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
     "@supabase/supabase-js": "2.118.0",
     "@vitejs/plugin-react": "6.1.2",
     "react": "19.3.1",
