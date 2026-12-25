@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sprinix-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: WORKFLOW_DB_PATH
+        value: /tmp/sprinix/workflow_builder.sqlite3
+      - key: WORKFLOW_REPORT_DIR
+        value: /tmp/sprinix/reports
+      - key: GEMINI_FREE_TIER_CONFIRMED
+        value: "false"
