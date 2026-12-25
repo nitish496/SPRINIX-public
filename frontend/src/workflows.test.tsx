@@ -17,9 +17,20 @@ test('the browser workbench computes real results and opens a matching unsigned 
   fireEvent.click(screen.getByRole('button', { name: 'Open in Studio' }))
   expect(useDraft).toHaveBeenCalledWith(buildSample(70), expect.stringContaining('below 70'))
   fireEvent.change(screen.getByRole('slider', { name: 'Score below' }), { target: { value: '0' } })
-  expect(screen.getByText('No sample run yet')).toBeTruthy()
+  expect(screen.getByText(/The rule changed to 0/)).toBeTruthy()
+  expect(screen.getByText('Matching rows').previousElementSibling?.textContent).toBe('5')
   fireEvent.click(screen.getByRole('button', { name: 'Run sample' }))
   expect(screen.getByText('No rows match this threshold.')).toBeTruthy()
+})
+
+test('controlled run snapshots stay visible until the parent records a new run', () => {
+  const onRun = vi.fn()
+  render(<DemoWorkbench onUse={vi.fn()} threshold={70} runAt={40} onRun={onRun} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Results' }))
+  expect(screen.getByText(/Score < 40/)).toBeTruthy()
+  expect(screen.getByText(/The rule changed to 70/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Run sample' }))
+  expect(onRun).toHaveBeenCalledWith(70)
 })
 
 test('the explorer paginates, searches every column, and resets when switching outputs', () => {

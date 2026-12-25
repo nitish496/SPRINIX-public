@@ -199,3 +199,20 @@ test('a successful HTTP response cannot verify a rejected plan', async () => {
   await screen.findByText(/did not confirm/)
   expect(runButton().disabled).toBe(true)
 })
+
+test('clicking a word in the intro line keeps its colour, and clicking again releases it', async () => {
+  const { container } = render(<App />)
+  await prompt()
+  fireEvent.click(container.querySelector('.topbar .brand')!)
+  const word = await waitFor(() => {
+    const found = [...container.querySelectorAll<HTMLElement>('.product-what span')].find(span => span.textContent === 'workflow ')
+    expect(found).toBeTruthy()
+    return found!
+  })
+  const shell = container.querySelector<HTMLElement>('.app-shell')!
+  fireEvent.click(word)
+  expect(shell.hasAttribute('data-wash')).toBe(true)
+  expect(word.dataset.on).toBe('true')
+  fireEvent.click(word)
+  expect(shell.hasAttribute('data-wash')).toBe(false)
+})

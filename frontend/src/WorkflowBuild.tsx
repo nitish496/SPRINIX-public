@@ -1,71 +1,127 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { demoRows, sampleResult } from './workflows'
+import { useScenePresence } from './useScenePresence'
 
 const steps = [
-  ['Draft the workflow', 'Start with a sample, import a draft, or try the optional planner.'],
-  ['Review every action', 'Check the inputs and the order. Editing a step clears your approval.'],
-  ['Inspect the run', 'Follow the execution log, search the output, and export the rows you need.'],
+  ['Draft', 'Draft the workflow', 'Start with a sample, import a draft, or try the optional planner.'],
+  ['Review', 'Review every action', 'Check the inputs and the order. Editing a step clears your approval.'],
+  ['Run', 'Inspect the run', 'Follow the execution log, search the output, and export the rows you need.'],
 ]
-const threshold = 40
+const actions = ['Load the file', 'Filter the rows', 'Work out the average', 'Write the report']
+const short = (name: string) => name.replace('Demo Student ', 'Row ')
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
+// Eased 0 to 1 between two points of the scroll.
+const ramp = (value: number, from: number, to: number) => { const t = clamp((value - from) / (to - from)); return t * t * (3 - 2 * t) }
 
-// Scrolling through the section builds the sample: rows rise, the rule cuts across, matches lift out.
-export default function WorkflowBuild() {
+// Scrolling drives one eased value: the words rise from behind the city, and two small cards follow the sample from file to report.
+export default function WorkflowBuild({ threshold, reportThreshold, hasRun, onThreshold }: { threshold: number; reportThreshold: number; hasRun: boolean; onThreshold: (value: number) => void }) {
   const section = useRef<HTMLElement>(null)
-  // 1 is the finished build, which is what reduced motion shows.
-  const [progress, setProgress] = useState(1)
+  const { near, ready } = useScenePresence(section)
+  const words = useRef<(HTMLParagraphElement | null)[]>([])
+  const rail = useRef<HTMLElement>(null)
+  const pin = useRef<HTMLDivElement>(null)
+  const [step, setStep] = useState(0)
   const [moving, setMoving] = useState(false)
+  const result = sampleResult(step === 2 ? reportThreshold : threshold)
+  const stale = threshold !== reportThreshold
+  const reportStatus = hasRun ? (stale ? 'Previous run' : 'Done') : 'Sample report'
+  const status = ['Drafted', 'Waiting for your approval', reportStatus][step]
 
   useEffect(() => {
-    if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const element = section.current
+    if (!element || typeof window.matchMedia !== 'function') return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     setMoving(true)
-    let frame = 0
-    const measure = () => {
-      frame = 0
-      const element = section.current
-      if (!element) return
+    let frame = 0, shown = -1, last = 0
+    let goal = 0, measure = true, lastStep = -1
+    const target = () => {
       const box = element.getBoundingClientRect()
-      const travel = box.height - window.innerHeight
-      // Start building while the section is still coming into view.
       const lead = window.innerHeight * .5
-      setProgress(clamp((lead - box.top) / (travel + lead)))
+      return clamp((lead - box.top) / (box.height - window.innerHeight + lead))
     }
-    const queue = () => { if (!frame) frame = requestAnimationFrame(measure) }
-    measure()
-    window.addEventListener('scroll', queue, { passive: true })
-    window.addEventListener('resize', queue)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', queue); window.removeEventListener('resize', queue) }
+    const paint = (now: number) => {
+      frame = 0
+      if (measure) {
+        goal = target()
+        measure = false
+      }
+      if (shown === goal) return
+      // Ease toward the most recent scroll position. Catch-up frames reuse the measured target.
+      const ease = 1 - Math.pow(.006, Math.min(.05, (now - last) / 1000))
+      last = now
+      const next = shown < 0 ? goal : shown + (goal - shown) * ease
+      shown = Math.abs(goal - next) < .001 ? goal : next
+      const show = [1 - ramp(shown, .3, .4), Math.min(ramp(shown, .34, .44), 1 - ramp(shown, .62, .72)), ramp(shown, .66, .76)]
+      words.current.forEach((word, index) => {
+        if (!word) return
+        word.style.transform = `translate3d(0,${(1 - show[index]) * 42}vh,0)`
+        word.style.opacity = String(Math.min(1, show[index] * 2))
+      })
+      if (rail.current) rail.current.style.transform = `scaleX(${shown})`
+      // The way out: fly through RUN into the night, where the report is waiting.
+      pin.current?.style.setProperty('--fly', `${clamp((shown - .76) / .17)}`)
+      pin.current?.toggleAttribute('data-flying', shown > .78)
+      const stage = shown >= .68 ? 2 : shown >= .34 ? 1 : 0
+      if (stage !== lastStep) {
+        lastStep = stage
+        setStep(stage)
+      }
+      if (shown !== goal) frame = requestAnimationFrame(paint)
+    }
+    const wake = () => {
+      measure = true
+      if (!frame) frame = requestAnimationFrame(paint)
+    }
+    window.addEventListener('scroll', wake, { passive: true })
+    window.addEventListener('resize', wake)
+    wake()
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', wake); window.removeEventListener('resize', wake) }
   }, [])
 
-  const rise = clamp(progress / .3)
-  const review = clamp((progress - .36) / .2)
-  const run = clamp((progress - .66) / .22)
-  const step = run > 0 ? 2 : review > 0 ? 1 : 0
-  const result = sampleResult(threshold)
+  const goTo = (index: number) => {
+    if (!moving) {
+      setStep(index)
+      return
+    }
+    const element = section.current
+    if (!element) return
+    const lead = window.innerHeight * .5
+    const at = [.26, .58, .755][index]
+    window.scrollTo({ top: element.offsetTop - lead + at * (element.offsetHeight - window.innerHeight + lead), behavior: 'smooth' })
+  }
 
-  return <section id="how-it-works" ref={section} className={`workflow-build${moving ? ' is-moving' : ''}`} aria-labelledby="process-heading">
-    <div className="build-pin">
-      <div className="build-copy">
-        <h2 id="process-heading">From draft<br />to results</h2>
-        <ol>{steps.map(([title, detail], index) => <li key={title} data-active={!moving || index === step}><h3>{title}</h3><p>{detail}</p></li>)}</ol>
-      </div>
-      <div className="build-stage" role="img" aria-label={`3D view of the sample: ${demoRows.length} rows, ${result.rows.length} scores below ${threshold}`}>
-        <div className="build-board" style={{ '--turn': `${-46 + progress * 16}deg` } as CSSProperties}>
-          {demoRows.map((row, index) => {
-            const match = row.score < threshold
-            const grow = clamp(rise * 1.7 - index * .1)
-            const height = 6 + row.score * 1.7 * grow * (match ? 1 : 1 - run * .8)
-            return <div key={row.name} className={`build-block${match && review > .5 ? ' is-match' : ''}${!match ? ' is-rest' : ''}`} style={{
-              '--x': `${(index % 4) * 92}px`, '--y': `${Math.floor(index / 4) * 104}px`, '--h': `${height}px`,
-              '--lift': `${match ? run * 96 : 0}px`, opacity: match ? 1 : 1 - run * .55,
-            } as CSSProperties}>
-              <i className="face-top">{row.score}</i><i className="face-front" /><i className="face-side" />
-            </div>
-          })}
-          <div className="build-rule" style={{ opacity: review * (1 - run), transform: `translateZ(${6 + threshold * 1.7 + (1 - review) * 130}px)` }}><span>below {threshold}</span></div>
+  return <section id="how-it-works" ref={section} className={`workflow-build${moving ? ' is-moving' : ''}`} data-step={step} data-scene-active={near} aria-labelledby="process-heading">
+    <div className="build-pin" ref={pin}>
+      {ready && <img className="city-layer" src="/washes/warsaw.webp" decoding="async" alt="" />}
+      <div className="city-words" aria-hidden="true">{steps.map(([word], index) => <p key={word} ref={node => { words.current[index] = node }}><b>{word}</b><i>{word}</i></p>)}</div>
+      {ready && <img className="city-layer city-front" src="/washes/warsaw-city.webp" decoding="async" alt="" />}
+      <header className="sky-head">
+        <h2 id="process-heading">From draft to results</h2>
+        <div className="sky-rail">
+          <span aria-hidden="true"><i ref={rail} /></span>
+          <ol>{steps.map(([word, title, detail], index) => <li key={word} data-active={index === step}><button type="button" aria-current={index === step ? 'step' : undefined} title={detail} onClick={() => goTo(index)}>{index + 1}. {title}</button></li>)}</ol>
+          <ul className="sky-plan" aria-label={`Workflow actions: ${status}`}>{actions.map(action => <li key={action}>{action}</li>)}<li>{status}</li></ul>
         </div>
-        <p className="build-caption">{step === 2 ? <><strong>{result.rows.length}</strong> matching rows, class average <strong>{result.average}</strong></> : step === 1 ? <>Rule: keep scores below <strong>{threshold}</strong></> : <><strong>{demoRows.length}</strong> rows from students.csv</>}</p>
-      </div>
+      </header>
+      {step < 2 ? <div className="flow-card flow-file" key="file">
+        <p>students.csv</p>
+        <ul>{demoRows.map((row, index) => <li key={row.name} data-match={step === 1 && row.score < threshold} style={{ '--i': index } as CSSProperties}><span>{short(row.name)}</span><span>{row.score}</span></li>)}</ul>
+        <small>{step === 1 ? `${result.rows.length} of ${demoRows.length} rows match` : `${demoRows.length} rows · name, score`}</small>
+      </div> : <div className="flow-card flow-report" key="report">
+        <p>class score report</p>
+        <ul>{result.rows.map((row, index) => <li key={row.name} data-match style={{ '--i': index } as CSSProperties}><span>{short(row.name)}</span><span>{row.score}</span></li>)}</ul>
+        <h3>Class average <strong>{result.average}</strong></h3>
+        <small>{result.rows.length} of {demoRows.length} rows · scores below {reportThreshold}</small>
+      </div>}
+      <footer className="sky-controls">
+        <label className="build-threshold">Move the rule<input type="range" min="0" max="100" aria-label="3D score threshold" value={threshold} onChange={event => onThreshold(Number(event.target.value))} /></label>
+        <p className="build-caption" key={step}>{step === 2 ? <><em>{stale ? 'Rule changed.' : hasRun ? 'Run complete.' : 'Sample report.'}</em> {stale
+          ? <>This report still shows scores below <strong>{reportThreshold}</strong>. Run the sample to update it.</>
+          : <><strong>{result.rows.length}</strong> rows matched. Class average: <strong>{result.average}</strong>.</>}</> : step === 1 ? <><em>You set the rule.</em> Every student scoring below <strong>{threshold}</strong> is marked gold in the plan.</> : <><em>Your file goes in.</em> Here it is students.csv: eight students and their scores.</>}</p>
+      </footer>
+      <div className="fly-night" aria-hidden="true" />
+      {/* The run itself: every score in the file rushes past on the way to the report. */}
+      <div className="warp" aria-hidden="true">{Array.from({ length: 40 }, (_, index) => <span key={index} style={{ '--a': `${index * 137.5}deg`, '--d': 18 + (index * 37) % 46, '--s': (index % 8) / 8 } as CSSProperties}><b>{demoRows[index % demoRows.length].score}</b></span>)}</div>
     </div>
   </section>
 }

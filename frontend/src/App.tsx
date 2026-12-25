@@ -1,8 +1,11 @@
 import WorkflowBuild from './WorkflowBuild'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import ReportTakeaway from './ReportTakeaway'
+import SoundToggle from './SoundToggle'
+import { useScenePresence } from './useScenePresence'
+import { useEffect, useRef, useState, type FormEvent, type CSSProperties } from 'react'
 import DemoWorkbench from './DemoWorkbench'
 import ResultExplorer from './ResultExplorer'
-import { buildSample, downloadFile, maxDraftBytes, maxSteps, readDraft, sampleResult, type Row, type Step } from './workflows'
+import { demoRows, buildSample, downloadFile, maxDraftBytes, maxSteps, readDraft, type Row, type Step } from './workflows'
 import { createClient, isAuthApiError, type Session } from '@supabase/supabase-js'
 
 type WorkflowLog = { step_id: string; action: string; status: string; error?: string }
@@ -540,6 +543,7 @@ export default function App() {
         {view === 'home' ? <>
           {!session && <button className="quiet-button" onClick={() => { setAuthMode('signin'); setView('auth') }}>Sign in</button>}
           <button className="primary-button compact" onClick={enterStudio}>Start building <Icon name="arrow" /></button>
+          {view === 'home' && <SoundToggle />}
         </> : session ? <>
           <span className="connected-pill"><i /> Connected</span>
           <button className="avatar-button" aria-label="Sign out" title="Sign out" onClick={signOut}>{session.user.email?.slice(0, 1).toUpperCase() || 'U'}</button>
@@ -636,64 +640,98 @@ function LoadingSkeleton({ label, kind }: { label: string; kind: 'workspace' | '
   </div>
 }
 
+const introWords = `${brandName} is a workflow builder for CSV files. It filters, sorts and reports on your rows, and nothing runs until you approve the plan.`.split(' ')
+// CC0 photos; sources are listed in public/washes/CREDITS.md.
+const washes = ['dubai', 'porsche', 'toronto-1', 'roadster', 'toronto-2', 'studebaker']
+const underlines = ['#ff8fa3', '#7ee0ff', '#c7a6ff', '#ffa45c', '#8ef0b0', '#ffe394']
+
+// Each word, with the space after it, underlines and puts its own photo behind the page. A click keeps it.
+function IntroLine() {
+  const [hovered, setHovered] = useState<number | null>(null)
+  const [kept, setKept] = useState<number | null>(null)
+  const shown = hovered ?? kept
+
+  useEffect(() => {
+    const shell = document.querySelector<HTMLElement>('.app-shell')
+    if (!shell || shown === null) return
+    shell.style.setProperty('--wash', `url("/washes/${washes[shown % washes.length]}.webp")`)
+    shell.dataset.wash = ''
+    if (kept !== null) shell.dataset.kept = ''
+    return () => { delete shell.dataset.wash; delete shell.dataset.kept }
+  }, [shown, kept])
+
+  return <p className="product-what" onPointerLeave={() => setHovered(null)}>{introWords.map((word, index) => <span key={index} style={{ '--line': underlines[index % underlines.length] } as CSSProperties} data-on={index === shown} onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(index) }} onClick={() => { setKept(index === kept ? null : index); setHovered(null) }}>{index < introWords.length - 1 ? `${word} ` : word}</span>)}</p>
+}
+
 function HomePage({ onStart, onUse }: { onStart: () => void; onUse: (steps: Step[], instruction: string) => void }) {
   const hero = useRef<HTMLElement>(null)
+  const rowBand = useRef<HTMLDivElement>(null)
+  const { near } = useScenePresence(hero)
+  const exampleThreshold = 40
+  const [threshold, setThreshold] = useState(exampleThreshold)
+  const [runAt, setRunAt] = useState<number | null>(null)
+  const reportThreshold = runAt ?? exampleThreshold
+  const hasRun = runAt !== null
   useEffect(() => {
     if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    // The wordmark trails the page, so the worksheet rides further over it.
-    // Each section also widens into place as it arrives.
-    const drift = () => {
-      hero.current?.style.setProperty('--drift', `${Math.min(window.scrollY, 420) * .3}px`)
-      document.querySelectorAll<HTMLElement>('.product-home [data-enter], .product-home .workflow-build').forEach(section => {
-        const entered = (window.innerHeight - section.getBoundingClientRect().top) / Math.min(window.innerHeight * .75, section.offsetHeight)
-        section.style.setProperty('--enter', `${Math.min(1, Math.max(0, entered))}`)
-      })
+    const section = hero.current
+    const band = rowBand.current
+    if (!section || !band) return
+    let frame = 0
+    let lastHero = -1
+    let lastBand = -1
+    let bandLimit = section.offsetHeight + window.innerHeight
+    const paint = () => {
+      frame = 0
+      const offset = Math.max(0, window.scrollY)
+      const heroOffset = Math.min(offset, 700)
+      if (heroOffset !== lastHero) {
+        section.style.setProperty('--drift', `${Math.min(heroOffset, 420) * .3}px`)
+        section.style.setProperty('--tilt', `${heroOffset / 700 * 16}deg`)
+        section.style.setProperty('--zoom', `${1 - heroOffset / 700 * .08}`)
+        lastHero = heroOffset
+      }
+      const bandOffset = Math.min(offset, bandLimit)
+      if (bandOffset !== lastBand) {
+        band.style.setProperty('--scroll', `${bandOffset}px`)
+        lastBand = bandOffset
+      }
     }
-    drift()
-    window.addEventListener('scroll', drift, { passive: true })
-    const close = document.getElementById('report-preview')
-    let observer: IntersectionObserver | undefined
-    if (close && 'IntersectionObserver' in window) {
-      close.dataset.revealed = 'false'
-      observer = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting) return
-        close.dataset.revealed = 'true'
-        observer?.disconnect()
-      }, { threshold: .25 })
-      observer.observe(close)
+    const wake = () => { if (!frame) frame = requestAnimationFrame(paint) }
+    const measure = () => {
+      bandLimit = section.offsetHeight + window.innerHeight
+      wake()
     }
-    return () => { window.removeEventListener('scroll', drift); observer?.disconnect() }
+    const layout = 'ResizeObserver' in window ? new ResizeObserver(measure) : null
+    layout?.observe(section)
+    wake()
+    window.addEventListener('scroll', wake, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      layout?.disconnect()
+      window.removeEventListener('scroll', wake)
+      window.removeEventListener('resize', measure)
+    }
   }, [])
 
-  const sample = sampleResult(40)
   return <main id="home" className="product-home">
-    <section ref={hero} className="product-hero" aria-labelledby="hero-heading">
+    <section ref={hero} className="product-hero" data-scene-active={near} aria-labelledby="hero-heading" onPointerMove={event => { if (event.pointerType !== 'mouse') return; const box = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty('--px', `${(event.clientX - box.left) / box.width - .5}`); event.currentTarget.style.setProperty('--py', `${(event.clientY - box.top) / box.height - .5}`) }} onPointerLeave={event => { event.currentTarget.style.removeProperty('--px'); event.currentTarget.style.removeProperty('--py') }}>
+      <div className="float-field" aria-hidden="true">{[82, 37, 91, 28, 65, 33].map(score => <div key={score} className="float-cube">{['front', 'back', 'left', 'right', 'top', 'bottom'].map(face => <i key={face} className={face}>{score}</i>)}</div>)}</div>
+      <IntroLine />
       <div className="product-copy">
-        <h1 id="hero-heading" aria-label={brandName}>{brandName.slice(0, -1)}<em>{brandName.slice(-1)}</em></h1>
+        <h1 id="hero-heading" aria-label={brandName}>{[...brandName].map((letter, index) => { const Letter = index === brandName.length - 1 ? 'em' : 'span'; return <Letter key={index} aria-hidden="true" style={{ '--i': index } as CSSProperties}>{letter}</Letter> })}</h1>
       </div>
-      <div id="product" className="product-preview"><DemoWorkbench onUse={onUse} /></div>
+      <div id="product" className="product-preview"><DemoWorkbench onUse={onUse} threshold={threshold} onThreshold={setThreshold} runAt={runAt} onRun={setRunAt} /></div>
       <div className="product-intro">
         <p>Build a CSV workflow. Review each step. Decide when it runs.</p>
         <button className="product-studio-link" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
       </div>
     </section>
-    <WorkflowBuild />
-    <section id="report-preview" data-enter className="product-close" aria-labelledby="close-heading">
-      <h2 id="close-heading">Take the result with you.</h2>
-      <p className="closing-lead">Trace a number back to its source rows, or download the report.</p>
-      <div className="report-sheet" aria-label="Sample report for scores below 40">
-        <div className="report-sheet-head"><strong>Class score report</strong><span>students.csv</span></div>
-        <div className="report-body">
-          <div className="report-metrics"><div><small>Scores below 40</small><strong>{sample.rows.length}</strong></div><div><small>Class average</small><strong>{sample.average}</strong></div></div>
-          <ul>{sample.rows.map(row => <li key={row.name}><span>{row.name}</span><i aria-hidden="true" style={{ width: `${row.score}%` }} /><b>{row.score}</b></li>)}</ul>
-        </div>
-        <div className="report-actions">
-          <button className="primary-button" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
-          <button className="text-link" onClick={() => downloadFile(JSON.stringify({ threshold: 40, ...sample }, null, 2), 'application/json', 'sprinix-browser-sample.json')}>Download sample results <span aria-hidden="true">↓</span></button>
-        </div>
-      </div>
-    </section>
-    <footer data-enter className="product-footer">
+    <div ref={rowBand} className="row-band" aria-hidden="true">{[0, 1].map(line => <div key={line}>{[...demoRows, ...demoRows, ...demoRows].map((row, index) => <span key={index} data-match={row.score < threshold}><small>row {row.name.slice(-2)}</small>{row.score}</span>)}</div>)}</div>
+    <WorkflowBuild threshold={threshold} reportThreshold={reportThreshold} hasRun={hasRun} onThreshold={setThreshold} />
+    <ReportTakeaway threshold={reportThreshold} draftThreshold={threshold} hasRun={hasRun} onStart={onStart} />
+    <footer className="product-footer">
       <a className="brand" href="#home">{brandName}</a>
       <nav aria-label="Footer">
         <a href="#product">Demo</a>
