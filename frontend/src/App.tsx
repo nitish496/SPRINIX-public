@@ -1,3 +1,4 @@
+import WorkflowBuild from './WorkflowBuild'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import DemoWorkbench from './DemoWorkbench'
 import ResultExplorer from './ResultExplorer'
@@ -528,17 +529,13 @@ export default function App() {
   return <div className={`app-shell view-${view}`}>
     <header className="topbar">
       <a className="brand" href="#home" onClick={event => { event.preventDefault(); setView('home'); setStudioPage('prompt') }}><span>{brandName}</span></a>
-      <nav className="top-nav" aria-label="Main navigation">
-        {view === 'home' ? <>
-          <a href="#product">Demo</a>
-          <a href="#how-it-works">How it works</a>
-          <a href="https://github.com/nitish496/SPRINIX-public" target="_blank" rel="noreferrer">Source ↗</a>
-        </> : session ? <>
+      {view !== 'home' && <nav className="top-nav" aria-label="Main navigation">
+        {session ? <>
           <button className={studioPage === 'prompt' || studioPage === 'review' || studioPage === 'running' || studioPage === 'results' ? 'active' : ''} onClick={() => gotoStudioPage('prompt')}>Build</button>
           <button className={studioPage === 'workflows' ? 'active' : ''} onClick={() => gotoStudioPage('workflows')}>My workflows</button>
           <button onClick={() => setSettingsOpen(true)}>Settings</button>
         </> : <button onClick={() => setView('home')}>Home</button>}
-      </nav>
+      </nav>}
       <div className="top-actions">
         {view === 'home' ? <>
           {!session && <button className="quiet-button" onClick={() => { setAuthMode('signin'); setView('auth') }}>Sign in</button>}
@@ -640,61 +637,67 @@ function LoadingSkeleton({ label, kind }: { label: string; kind: 'workspace' | '
 }
 
 function HomePage({ onStart, onUse }: { onStart: () => void; onUse: (steps: Step[], instruction: string) => void }) {
-  const processSection = useRef<HTMLElement>(null)
+  const hero = useRef<HTMLElement>(null)
   useEffect(() => {
-    const element = processSection.current
-    if (!element || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return
-        const section = entry.target as HTMLElement
-        section.dataset.revealed = 'true'
-        observer.unobserve(entry.target)
+    if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // The wordmark trails the page, so the worksheet rides further over it.
+    // Each section also widens into place as it arrives.
+    const drift = () => {
+      hero.current?.style.setProperty('--drift', `${Math.min(window.scrollY, 420) * .3}px`)
+      document.querySelectorAll<HTMLElement>('.product-home [data-enter], .product-home .workflow-build').forEach(section => {
+        const entered = (window.innerHeight - section.getBoundingClientRect().top) / Math.min(window.innerHeight * .75, section.offsetHeight)
+        section.style.setProperty('--enter', `${Math.min(1, Math.max(0, entered))}`)
       })
-    }, { threshold: .18 })
-    const sections = [element, document.getElementById('report-preview')]
-    sections.forEach(section => { if (section) observer.observe(section) })
-    return () => observer.disconnect()
+    }
+    drift()
+    window.addEventListener('scroll', drift, { passive: true })
+    const close = document.getElementById('report-preview')
+    let observer: IntersectionObserver | undefined
+    if (close && 'IntersectionObserver' in window) {
+      close.dataset.revealed = 'false'
+      observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return
+        close.dataset.revealed = 'true'
+        observer?.disconnect()
+      }, { threshold: .25 })
+      observer.observe(close)
+    }
+    return () => { window.removeEventListener('scroll', drift); observer?.disconnect() }
   }, [])
 
   const sample = sampleResult(40)
   return <main id="home" className="product-home">
-    <section className="product-hero" aria-labelledby="hero-heading">
+    <section ref={hero} className="product-hero" aria-labelledby="hero-heading">
       <div className="product-copy">
-        <h1 id="hero-heading">Know what <em>runs.</em></h1>
-        <div className="product-intro">
-          <p>Build a CSV workflow. Review each step. Decide when it runs.</p>
-          <button className="product-studio-link" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
-        </div>
+        <h1 id="hero-heading" aria-label={brandName}>{brandName.slice(0, -1)}<em>{brandName.slice(-1)}</em></h1>
       </div>
       <div id="product" className="product-preview"><DemoWorkbench onUse={onUse} /></div>
-    </section>
-    <section id="how-it-works" ref={processSection} className="product-process" aria-labelledby="process-heading">
-      <header><h2 id="process-heading">From draft<br />to results</h2></header>
-      <ol className="product-process-steps">
-        <li><h3>Draft the workflow</h3><p>Start with a sample, import a draft, or try the optional planner.</p></li>
-        <li><h3>Review every action</h3><p>Check the inputs and the order. Editing a step clears your approval.</p></li>
-        <li><h3>Inspect the run</h3><p>Follow the execution log, search the output, and export the rows you need.</p></li>
-      </ol>
-    </section>
-    <section id="report-preview" className="product-close" aria-labelledby="close-heading">
-      <div className="closing-copy">
-        <h2 id="close-heading">A result<br />you can check.</h2>
-        <p>Trace a number back to its source rows, or take the report with you.</p>
-        <button className="closing-action" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
+      <div className="product-intro">
+        <p>Build a CSV workflow. Review each step. Decide when it runs.</p>
+        <button className="product-studio-link" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
       </div>
+    </section>
+    <WorkflowBuild />
+    <section id="report-preview" data-enter className="product-close" aria-labelledby="close-heading">
+      <h2 id="close-heading">Take the result with you.</h2>
+      <p className="closing-lead">Trace a number back to its source rows, or download the report.</p>
       <div className="report-sheet" aria-label="Sample report for scores below 40">
         <div className="report-sheet-head"><strong>Class score report</strong><span>students.csv</span></div>
-        <div className="report-metrics"><div><small>Scores below 40</small><strong>{sample.rows.length}</strong></div><div><small>Class average</small><strong>{sample.average}</strong></div></div>
-        <ul>{sample.rows.map(row => <li key={row.name}>{row.name}<b>{row.score}</b></li>)}</ul>
-        <button className="text-link" onClick={() => downloadFile(JSON.stringify({ threshold: 40, ...sample }, null, 2), 'application/json', 'sprinix-browser-sample.json')}>Download sample results <span aria-hidden="true">↓</span></button>
+        <div className="report-body">
+          <div className="report-metrics"><div><small>Scores below 40</small><strong>{sample.rows.length}</strong></div><div><small>Class average</small><strong>{sample.average}</strong></div></div>
+          <ul>{sample.rows.map(row => <li key={row.name}><span>{row.name}</span><i aria-hidden="true" style={{ width: `${row.score}%` }} /><b>{row.score}</b></li>)}</ul>
+        </div>
+        <div className="report-actions">
+          <button className="primary-button" onClick={onStart}>Open Studio <span aria-hidden="true">↗</span></button>
+          <button className="text-link" onClick={() => downloadFile(JSON.stringify({ threshold: 40, ...sample }, null, 2), 'application/json', 'sprinix-browser-sample.json')}>Download sample results <span aria-hidden="true">↓</span></button>
+        </div>
       </div>
     </section>
-    <footer className="product-footer">
+    <footer data-enter className="product-footer">
       <a className="brand" href="#home">{brandName}</a>
       <nav aria-label="Footer">
         <a href="#product">Demo</a>
-        <a href="#how-it-works">Workflow</a>
+        <a href="#how-it-works">How it works</a>
         <a href="https://github.com/nitish496/SPRINIX-public#readme">Documentation</a>
         <a href="https://github.com/nitish496/SPRINIX-public">Source</a>
         <a href="https://github.com/nitish496/SPRINIX-public/blob/main/LICENSE">License</a>
